@@ -1380,7 +1380,7 @@ html, body {
           </div>
 
           <p class="p2p-note">
-            Multijoueur direct P2P sans serveur Python : le téléphone qui crée la table joue le rôle d'hôte.
+            Multijoueur direct P2P sans serveur : l'hôte garde l'onglet ouvert. Sur iPhone, ouvrez dans Safari (pas dans WhatsApp).
           </p>
         </div>
       </div>
@@ -2300,7 +2300,12 @@ const SkullEngine = (function () {
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
       { urls: "stun:stun.cloudflare.com:3478" },
+      { urls: "stun:openrelay.metered.ca:80" },
+      { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
     ],
+    iceCandidatePoolSize: 4,
   };
 
   function makeClientId() {
@@ -2761,17 +2766,30 @@ const SkullEngine = (function () {
       if (!joined) {
         $("btn-p2p-join").disabled = false;
         $("btn-p2p-join").textContent = "GO";
-        showToast(`Impossible de joindre la table ${code}. Vérifiez le code.`, "error");
+        showToast(`Impossible de joindre ${code}. Vérifiez le code ou ouvrez dans Safari.`, "error");
         teardownNetwork();
       }
-    }, 9000);
+    }, 20000);
 
     peer.on("open", () => {
-      const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+      const conn = peer.connect(PEER_PREFIX + code, {
+        reliable: true,
+        serialization: "json",
+      });
       app.hostConn = conn;
 
       conn.on("open", () => {
         conn.send({ type: "join", clientId: app.clientId, name: app.name, avatar: app.avatar });
+      });
+
+      conn.on("error", (err) => {
+        if (!joined) {
+          clearTimeout(failTimer);
+          $("btn-p2p-join").disabled = false;
+          $("btn-p2p-join").textContent = "GO";
+          showToast("Connexion P2P bloquée : " + (err && err.message ? err.message : "réseau strict"), "error");
+          teardownNetwork();
+        }
       });
 
       conn.on("data", (msg) => {
@@ -3545,6 +3563,11 @@ const SkullEngine = (function () {
     return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && app.mode === "p2p_host") {
+      requestWakeLock();
+    }
+  });
   window.addEventListener("resize", () => { if (app.viewRoom && app.viewRoom.game) renderHand(); });
   document.addEventListener("DOMContentLoaded", init);
 })();
